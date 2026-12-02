@@ -189,5 +189,7 @@ Route::middleware(['auth:api'])->prefix('v1')->group(function () {
     Route::prefix('reports')->group(function () {
         Route::get('channel-wise-hierarchy', [ReportController::class, 'channelWiseHierarchyReport']);
         Route::get('employee-hierarchy', [ReportController::class, 'employeeHierarchyReport']);
+        Route::get('employee-cv-hierarchy', [ReportController::class, 'employeeCvHierarchyReport']);
+        Route::get('employee-status-hierarchy', [ReportController::class, 'employeeStatusHierarchyReport']);
     });
 });
