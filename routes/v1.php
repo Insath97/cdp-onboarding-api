@@ -12,6 +12,7 @@ use App\Http\Controllers\V1\DatabaseController;
 use App\Http\Controllers\V1\DepartmentController;
 use App\Http\Controllers\V1\DesignationController;
 use App\Http\Controllers\V1\DocumentTypeController;
+use App\Http\Controllers\V1\EmployeeController;
 use App\Http\Controllers\V1\EmployeeHierarchyController;
 use App\Http\Controllers\V1\GroupController;
 use App\Http\Controllers\V1\ImportController;
@@ -123,12 +124,17 @@ Route::middleware(['auth:api'])->prefix('v1')->group(function () {
     });
     Route::apiResource('channel-wise-employments', ChannelWiseEmploymentController::class);
 
-    // Employee Hierarchy
+    // Employees
     Route::prefix('employees')->group(function () {
+        Route::get('list', [EmployeeController::class, 'getActiveList']);
+        Route::patch('{id}/toggle-status', [EmployeeController::class, 'toggleStatus']);
+
+        // Employee Hierarchy
         Route::get('{id}/manager-history', [EmployeeHierarchyController::class, 'getHistory']);
         Route::post('{id}/reassign-manager', [EmployeeHierarchyController::class, 'reassignManager']);
         Route::get('{id}/hierarchy-as-of', [EmployeeHierarchyController::class, 'getHierarchyAsOf']);
     });
+    Route::apiResource('employees', EmployeeController::class);
 
     // System Notifications
     Route::prefix('notifications')->group(function () {

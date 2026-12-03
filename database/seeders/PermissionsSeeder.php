@@ -122,6 +122,13 @@ class PermissionsSeeder extends Seeder
             ['name' => 'Candidate Approve Final', 'group_name' => 'Candidate Management Permissions'],
             ['name' => 'Candidate Reject Final', 'group_name' => 'Candidate Management Permissions'],
 
+            /* Employee Management */
+            ['name' => 'Employee Index', 'group_name' => 'Employee Management Permissions'],
+            ['name' => 'Employee Create', 'group_name' => 'Employee Management Permissions'],
+            ['name' => 'Employee Update', 'group_name' => 'Employee Management Permissions'],
+            ['name' => 'Employee Delete', 'group_name' => 'Employee Management Permissions'],
+            ['name' => 'Employee Toggle Status', 'group_name' => 'Employee Management Permissions'],
+
             /* Employee Hierarchy Management */
             ['name' => 'Employee Hierarchy View', 'group_name' => 'Employee Hierarchy Management Permissions'],
             ['name' => 'Employee Hierarchy Reassign', 'group_name' => 'Employee Hierarchy Management Permissions'],
