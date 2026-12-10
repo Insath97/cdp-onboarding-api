@@ -221,7 +221,7 @@ class ReportController extends Controller implements HasMiddleware
     public function employeeHierarchyReport(Request $request): JsonResponse
     {
         try {
-            $isActive = $request->filled('is_active') ? $request->boolean('is_active') : true;
+            $isActive = $request->filled('is_active') ? $request->boolean('is_active') : null;
 
             $filtersApplied = [
                 'channel_id' => $request->filled('channel_id') ? $request->integer('channel_id') : null,
@@ -232,9 +232,9 @@ class ReportController extends Controller implements HasMiddleware
                 'is_active' => $isActive,
             ];
 
-            // 1. Base hierarchy map (id => manager, manager => children) for the active set
+            // 1. Base hierarchy map (id => manager, manager => children) across all employees
+            // so active/inactive filtering never severs an employee from their ancestor chain.
             $baseRows = Employee::query()
-                ->where('is_active', $isActive)
                 ->select(['id', 'reporting_manager_id'])
                 ->get();
 
@@ -287,7 +287,11 @@ class ReportController extends Controller implements HasMiddleware
             }
 
             // 3. Matched employees (SQL filters, AND-combined)
-            $matchedQuery = Employee::query()->where('is_active', $isActive);
+            $matchedQuery = Employee::query();
+
+            if ($isActive !== null) {
+                $matchedQuery->where('is_active', $isActive);
+            }
 
             if ($filtersApplied['branch_id'] !== null) {
                 $matchedQuery->where('branch_id', $filtersApplied['branch_id']);
@@ -973,11 +977,26 @@ class ReportController extends Controller implements HasMiddleware
     private function sortHierarchyNodes(array $nodes): array
     {
         usort($nodes, function (array $a, array $b) {
+            // True top-level roots (no reporting manager) come before orphaned nodes
+            $aIsTopRoot = ($a['reporting_manager_id'] ?? null) === null ? 1 : 0;
+            $bIsTopRoot = ($b['reporting_manager_id'] ?? null) === null ? 1 : 0;
+
+            if ($aIsTopRoot !== $bIsTopRoot) {
+                return $bIsTopRoot <=> $aIsTopRoot;
+            }
+
             $aWeight = $a['designation']['order_weight'] ?? -1;
             $bWeight = $b['designation']['order_weight'] ?? -1;
 
             if ($aWeight !== $bWeight) {
                 return $bWeight <=> $aWeight;
+            }
+
+            $aSubordinates = (int) ($a['total_subordinates_count'] ?? 0);
+            $bSubordinates = (int) ($b['total_subordinates_count'] ?? 0);
+
+            if ($aSubordinates !== $bSubordinates) {
+                return $bSubordinates <=> $aSubordinates;
             }
 
             return strcmp($a['full_name'], $b['full_name']);

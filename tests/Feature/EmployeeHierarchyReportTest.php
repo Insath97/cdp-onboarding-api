@@ -388,7 +388,7 @@ it('searches employees within the hierarchy', function () {
     expect($response->json('meta.total_employees_count'))->toBe(3);
 });
 
-it('excludes inactive employees by default and includes them when requested', function () {
+it('includes both active and inactive employees by default and filters when is_active is requested', function () {
     $fixture = hierarchyReportFixture();
 
     $fixture['manager']->update(['is_active' => false]);
@@ -397,12 +397,86 @@ it('excludes inactive employees by default and includes them when requested', fu
         ->getJson('/api/v1/reports/employee-hierarchy');
 
     $defaultResponse->assertStatus(200);
-    expect($defaultResponse->json('meta.total_employees_count'))->toBe(3);
+    expect($defaultResponse->json('meta.total_employees_count'))->toBe(4);
+    expect($defaultResponse->json('meta.matched_count'))->toBe(4);
+    expect($defaultResponse->json('data.0.children.0.full_name'))->toBe('Beta Manager');
+    expect($defaultResponse->json('data.0.children.0.is_active'))->toBeFalse();
+
+    $activeResponse = $this->withHeader('Authorization', "Bearer {$this->token}")
+        ->getJson('/api/v1/reports/employee-hierarchy?is_active=1');
+
+    $activeResponse->assertStatus(200);
+    expect($activeResponse->json('meta.matched_count'))->toBe(3);
 
     $inactiveResponse = $this->withHeader('Authorization', "Bearer {$this->token}")
         ->getJson('/api/v1/reports/employee-hierarchy?is_active=0');
 
     $inactiveResponse->assertStatus(200);
-    expect($inactiveResponse->json('meta.total_employees_count'))->toBe(1);
-    expect($inactiveResponse->json('data.0.full_name'))->toBe('Beta Manager');
+    expect($inactiveResponse->json('meta.matched_count'))->toBe(1);
+    expect($inactiveResponse->json('data.0.children.0.full_name'))->toBe('Beta Manager');
+    expect($inactiveResponse->json('data.0.children.0.matches_filter'))->toBeTrue();
+});
+
+it('orders true top-level roots and larger subtrees first when order_weight is tied', function () {
+    $sharedDesignation = Designation::firstOrCreate(
+        ['code' => 'TEST-TIED'],
+        ['name' => 'Tied Rank', 'level' => 'mid', 'order_weight' => 20, 'is_active' => true]
+    );
+
+    $orphan = hierarchyReportEmployee([
+        'full_name' => 'Aardvark Orphan',
+        'employee_code' => 'HR-TIE-001',
+        'id_number' => 'HR-NIC-TIE-001',
+        'email' => 'aardvark@test.local',
+        'designation_id' => $sharedDesignation->id,
+        'reporting_manager_id' => 999999,
+    ]);
+
+    $topDirector = hierarchyReportEmployee([
+        'full_name' => 'Zeta Top Director',
+        'employee_code' => 'HR-TIE-002',
+        'id_number' => 'HR-NIC-TIE-002',
+        'email' => 'zeta@test.local',
+        'designation_id' => $sharedDesignation->id,
+        'reporting_manager_id' => null,
+    ]);
+
+    $leafChild = hierarchyReportEmployee([
+        'full_name' => 'Aaron Leaf',
+        'employee_code' => 'HR-TIE-003',
+        'id_number' => 'HR-NIC-TIE-003',
+        'email' => 'aaron@test.local',
+        'designation_id' => $sharedDesignation->id,
+        'reporting_manager_id' => $topDirector->id,
+    ]);
+
+    $teamLead = hierarchyReportEmployee([
+        'full_name' => 'Zara Team Lead',
+        'employee_code' => 'HR-TIE-004',
+        'id_number' => 'HR-NIC-TIE-004',
+        'email' => 'zara@test.local',
+        'designation_id' => $sharedDesignation->id,
+        'reporting_manager_id' => $topDirector->id,
+    ]);
+
+    hierarchyReportEmployee([
+        'full_name' => 'Sub Member',
+        'employee_code' => 'HR-TIE-005',
+        'id_number' => 'HR-NIC-TIE-005',
+        'email' => 'sub@test.local',
+        'designation_id' => $sharedDesignation->id,
+        'reporting_manager_id' => $teamLead->id,
+    ]);
+
+    $response = $this->withHeader('Authorization', "Bearer {$this->token}")
+        ->getJson('/api/v1/reports/employee-hierarchy');
+
+    $response->assertStatus(200);
+
+    $data = $response->json('data');
+    expect($data)->toHaveCount(2);
+    expect($data[0]['full_name'])->toBe('Zeta Top Director');
+    expect($data[1]['full_name'])->toBe('Aardvark Orphan');
+    expect($data[0]['children'][0]['full_name'])->toBe('Zara Team Lead');
+    expect($data[0]['children'][1]['full_name'])->toBe('Aaron Leaf');
 });
