@@ -57,6 +57,11 @@ class UpdateEmployeeRequest extends FormRequest
             'end_date' => 'nullable|date|after_or_equal:start_date',
             'joined_at' => 'nullable|date',
             'is_active' => 'sometimes|boolean',
+
+            // Designation change tracking (only used when designation_id changes)
+            'designation_change_type' => 'nullable|in:promotion,transfer,demotion,appointment,correction',
+            'designation_change_reason' => 'nullable|string|max:500',
+            'designation_effective_from' => 'nullable|date',
         ];
     }
 

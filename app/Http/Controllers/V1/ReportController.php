@@ -9,7 +9,9 @@ use App\Http\Requests\EmployeeStatusHierarchyReportRequest;
 use App\Models\Candidate;
 use App\Models\ChannelHeadHistory;
 use App\Models\ChannelWiseEmployment;
+use App\Models\Designation;
 use App\Models\Employee;
+use App\Models\EmployeeDesignationHistory;
 use App\Models\User;
 use App\Traits\ActivityLogTrait;
 use Carbon\Carbon;
@@ -33,6 +35,7 @@ class ReportController extends Controller implements HasMiddleware
             new Middleware('permission:Report View', ['employeeHierarchyReport']),
             new Middleware('permission:Report Employee CV Hierarchy View', ['employeeCvHierarchyReport']),
             new Middleware('permission:Report Employee Status Hierarchy View', ['employeeStatusHierarchyReport']),
+            new Middleware('permission:Report Designation View', ['designationChangeReport']),
         ];
     }
 
@@ -1373,6 +1376,164 @@ class ReportController extends Controller implements HasMiddleware
             'node' => $baseNode,
             'subtree_employees' => $subtreeEmployees,
         ];
+    }
+
+    /**
+     * GET /api/v1/reports/designation-change
+     *
+     * Designation change (promotion/transfer/demotion) history report across employees.
+     * Each row shows the employee, previous designation -> new designation,
+     * effective dates, change type, reason, and who recorded the change.
+     */
+    public function designationChangeReport(Request $request): JsonResponse
+    {
+        try {
+            $filtersApplied = [
+                'employee_id' => $request->filled('employee_id') ? $request->integer('employee_id') : null,
+                'designation_id' => $request->filled('designation_id') ? $request->integer('designation_id') : null,
+                'department_id' => $request->filled('department_id') ? $request->integer('department_id') : null,
+                'change_type' => $request->filled('change_type') ? (string) $request->query('change_type') : null,
+                'date_from' => $request->filled('date_from') ? (string) $request->query('date_from') : null,
+                'date_to' => $request->filled('date_to') ? (string) $request->query('date_to') : null,
+                'is_promotion_only' => $request->has('is_promotion_only') && $request->boolean('is_promotion_only') ? true : null,
+                'search' => $request->filled('search') ? (string) $request->query('search') : null,
+            ];
+
+            $query = EmployeeDesignationHistory::query()
+                ->with([
+                    'employee:id,employee_code,full_name,email,designation_id,department_id',
+                    'designation:id,name,code,level,order_weight',
+                    'department:id,name,code',
+                    'changedBy:id,name,email',
+                ]);
+
+            if ($filtersApplied['employee_id'] !== null) {
+                $query->where('employee_id', $filtersApplied['employee_id']);
+            }
+
+            if ($filtersApplied['designation_id'] !== null) {
+                $query->where('designation_id', $filtersApplied['designation_id']);
+            }
+
+            if ($filtersApplied['department_id'] !== null) {
+                $query->where('department_id', $filtersApplied['department_id']);
+            }
+
+            if ($filtersApplied['change_type'] !== null) {
+                $query->where('change_type', $filtersApplied['change_type']);
+            }
+
+            if ($filtersApplied['is_promotion_only'] !== null) {
+                $query->where('change_type', 'promotion');
+            }
+
+            if ($filtersApplied['date_from'] !== null) {
+                $query->where('effective_from', '>=', $filtersApplied['date_from']);
+            }
+
+            if ($filtersApplied['date_to'] !== null) {
+                $query->where('effective_from', '<=', $filtersApplied['date_to']);
+            }
+
+            if ($filtersApplied['search'] !== null) {
+                $query->whereHas('employee', function ($q) use ($filtersApplied) {
+                    $q->search($filtersApplied['search']);
+                });
+            }
+
+            // Aggregate counts on a clean clone BEFORE paginate() mutates the builder
+            // (paginate adds limit/offset; ORDER BY must be cleared for GROUP BY under only_full_group_by)
+            $changeTypeCounts = (clone $query)
+                ->reorder()
+                ->toBase()
+                ->select('change_type', DB::raw('COUNT(*) as aggregate'))
+                ->groupBy('change_type')
+                ->pluck('aggregate', 'change_type')
+                ->map(fn ($count) => (int) $count);
+
+            $perPage = (int) $request->get('per_page', 15);
+            $histories = $query->orderBy('effective_from', 'desc')
+                ->orderBy('id', 'desc')
+                ->paginate($perPage);
+
+            // Build previous-designation lookup per employee for the paginated rows
+            $employeeIds = $histories->pluck('employee_id')->unique()->values();
+            $previousDesignationMap = [];
+
+            if ($employeeIds->isNotEmpty()) {
+                $allHistories = EmployeeDesignationHistory::whereIn('employee_id', $employeeIds)
+                    ->orderBy('employee_id')
+                    ->orderBy('effective_from')
+                    ->orderBy('id')
+                    ->get(['id', 'employee_id', 'designation_id']);
+
+                foreach ($allHistories->groupBy('employee_id') as $employeeHistories) {
+                    $previousDesignationId = null;
+
+                    foreach ($employeeHistories as $row) {
+                        $previousDesignationMap[$row->id] = $previousDesignationId;
+                        $previousDesignationId = $row->designation_id;
+                    }
+                }
+            }
+
+            $previousDesignations = Designation::whereIn(
+                'id',
+                array_filter(array_values($previousDesignationMap))
+            )->get(['id', 'name', 'code', 'level', 'order_weight'])->keyBy('id');
+
+            $items = $histories->getCollection()->map(function (EmployeeDesignationHistory $history) use ($previousDesignationMap, $previousDesignations) {
+                $previousDesignationId = $previousDesignationMap[$history->id] ?? null;
+                $previousDesignation = $previousDesignationId
+                    ? $previousDesignations->get($previousDesignationId)
+                    : null;
+
+                return [
+                    'id' => $history->id,
+                    'employee' => $history->employee ? [
+                        'id' => $history->employee->id,
+                        'employee_code' => $history->employee->employee_code,
+                        'full_name' => $history->employee->full_name,
+                        'email' => $history->employee->email,
+                    ] : null,
+                    'change_type' => $history->change_type,
+                    'from_designation' => $previousDesignation?->only(['id', 'name', 'code', 'level', 'order_weight']),
+                    'to_designation' => $history->designation?->only(['id', 'name', 'code', 'level', 'order_weight']),
+                    'department' => $history->department?->only(['id', 'name', 'code']),
+                    'effective_from' => $history->effective_from,
+                    'effective_to' => $history->effective_to,
+                    'is_current' => $history->effective_to === null,
+                    'reason' => $history->reason,
+                    'changed_by' => $history->changedBy?->only(['id', 'name', 'email']),
+                ];
+            })->values();
+
+            $this->logActivity('VIEW_REPORT', 'Report', 'Viewed designation change report', $filtersApplied);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Designation change report retrieved successfully',
+                'data' => $items,
+                'meta' => [
+                    'total_count' => $histories->total(),
+                    'matched_count' => $histories->count(),
+                    'promotions_count' => (int) ($changeTypeCounts['promotion'] ?? 0),
+                    'change_type_counts' => $changeTypeCounts,
+                    'current_page' => $histories->currentPage(),
+                    'per_page' => $histories->perPage(),
+                    'last_page' => $histories->lastPage(),
+                    'filters_applied' => $filtersApplied,
+                ],
+            ], 200);
+        } catch (\Throwable $th) {
+            $this->logActivity('ERROR', 'Report', 'Failed to generate designation change report: '.$th->getMessage(), null, 'error');
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Failed to generate designation change report.',
+                'error' => config('app.debug') ? $th->getMessage() : 'Internal server error',
+            ], 500);
+        }
     }
 
     private function resolveNonAdminStaffUser(Employee $employee): ?User

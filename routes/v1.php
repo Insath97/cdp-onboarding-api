@@ -133,6 +133,9 @@ Route::middleware(['auth:api'])->prefix('v1')->group(function () {
         Route::get('{id}/manager-history', [EmployeeHierarchyController::class, 'getHistory']);
         Route::post('{id}/reassign-manager', [EmployeeHierarchyController::class, 'reassignManager']);
         Route::get('{id}/hierarchy-as-of', [EmployeeHierarchyController::class, 'getHierarchyAsOf']);
+
+        // Employee Designation History
+        Route::get('{id}/designation-history', [EmployeeController::class, 'getDesignationHistory']);
     });
     Route::apiResource('employees', EmployeeController::class);
 
@@ -197,5 +200,6 @@ Route::middleware(['auth:api'])->prefix('v1')->group(function () {
         Route::get('employee-hierarchy', [ReportController::class, 'employeeHierarchyReport']);
         Route::get('employee-cv-hierarchy', [ReportController::class, 'employeeCvHierarchyReport']);
         Route::get('employee-status-hierarchy', [ReportController::class, 'employeeStatusHierarchyReport']);
+        Route::get('designation-change', [ReportController::class, 'designationChangeReport']);
     });
 });
