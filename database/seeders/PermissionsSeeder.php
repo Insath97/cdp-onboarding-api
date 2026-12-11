@@ -156,6 +156,10 @@ class PermissionsSeeder extends Seeder
             ['name' => 'Report Channel Wise View', 'group_name' => 'Report Management Permissions'],
             ['name' => 'Report Employee CV Hierarchy View', 'group_name' => 'Report Management Permissions'],
             ['name' => 'Report Employee Status Hierarchy View', 'group_name' => 'Report Management Permissions'],
+            ['name' => 'Report Designation View', 'group_name' => 'Report Management Permissions'],
+            ['name' => 'Report Designation Hierarchy View', 'group_name' => 'Report Management Permissions'],
+            ['name' => 'Report Designation Snapshot View', 'group_name' => 'Report Management Permissions'],
+            ['name' => 'Report Designation Snapshot Create', 'group_name' => 'Report Management Permissions'],
         ];
 
         foreach ($permissions as $permission) {
