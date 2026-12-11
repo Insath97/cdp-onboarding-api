@@ -201,5 +201,14 @@ Route::middleware(['auth:api'])->prefix('v1')->group(function () {
         Route::get('employee-cv-hierarchy', [ReportController::class, 'employeeCvHierarchyReport']);
         Route::get('employee-status-hierarchy', [ReportController::class, 'employeeStatusHierarchyReport']);
         Route::get('designation-change', [ReportController::class, 'designationChangeReport']);
+        Route::get('designation-hierarchy', [ReportController::class, 'designationHierarchyReport']);
+    });
+
+    // Report snapshots (separate module group)
+    Route::prefix('report-snapshots')->group(function () {
+        Route::post('/', [ReportController::class, 'storeDesignationHierarchySnapshot']);
+        Route::get('/', [ReportController::class, 'designationHierarchySnapshots']);
+        Route::get('{id}', [ReportController::class, 'showDesignationHierarchySnapshot']);
+        Route::delete('{id}', [ReportController::class, 'destroyDesignationHierarchySnapshot']);
     });
 });
