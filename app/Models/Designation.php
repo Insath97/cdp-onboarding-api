@@ -12,12 +12,17 @@ class Designation extends Model
 {
     use HasFactory;
 
+    protected $attributes = [
+        'required_count' => 0,
+    ];
+
     protected $fillable = [
         'name',
         'code',
         'department_id',
         'level',
         'order_weight',
+        'required_count',
         'description',
         'is_active',
     ];
@@ -25,6 +30,7 @@ class Designation extends Model
     protected $casts = [
         'is_active' => 'boolean',
         'order_weight' => 'integer',
+        'required_count' => 'integer',
     ];
 
     /**
