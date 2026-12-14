@@ -8,6 +8,7 @@ use App\Http\Requests\UpdateUserRequest;
 use App\Mail\UserCreateMail;
 use App\Models\Employee;
 use App\Models\User;
+use App\Services\DesignationHistoryService;
 use App\Traits\ActivityLogTrait;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -22,6 +23,10 @@ use Illuminate\Routing\Controllers\Middleware;
 class UserController extends Controller implements HasMiddleware
 {
     use ActivityLogTrait;
+
+    public function __construct(private readonly DesignationHistoryService $designationHistory)
+    {
+    }
 
     public static function middleware(): array
     {
@@ -151,6 +156,9 @@ class UserController extends Controller implements HasMiddleware
                 ];
 
                 $employee = Employee::create($employeeData);
+
+                // Baseline designation history record so promotion history starts on day one
+                $this->designationHistory->recordBaseline($employee);
 
                 // Generate random password instead of using id_number
                 $generatedPassword = Str::random(12);
@@ -299,6 +307,11 @@ class UserController extends Controller implements HasMiddleware
 
             $data = $request->validated();
 
+            $changeType = $data['designation_change_type'] ?? null;
+            $changeReason = $data['designation_change_reason'] ?? null;
+            $effectiveFrom = $data['designation_effective_from'] ?? null;
+            unset($data['designation_change_type'], $data['designation_change_reason'], $data['designation_effective_from']);
+
             // Restrict admin user update to Super Admins only (both updating an existing admin or changing user_type to admin)
             $isTargetingAdmin = ($user->user_type === 'admin') || (isset($data['user_type']) && $data['user_type'] === 'admin');
             if ($isTargetingAdmin) {
@@ -348,7 +361,19 @@ class UserController extends Controller implements HasMiddleware
 
                 if ($user->employee) {
                     // Update existing employee
-                    $user->employee->update($employeeData);
+                    $employee = $user->employee;
+                    $oldDesignationId = $employee->designation_id;
+
+                    $employee->update($employeeData);
+
+                    $this->designationHistory->handleDesignationChange(
+                        $employee,
+                        $oldDesignationId,
+                        $employeeData['designation_id'] ?? $oldDesignationId,
+                        $changeType,
+                        $changeReason,
+                        $effectiveFrom
+                    );
                 } else {
                     // Create new employee if they were previously an admin
                     $employeeData['employee_type'] = $request->input('employee_type', 'permanent');
@@ -361,6 +386,10 @@ class UserController extends Controller implements HasMiddleware
                     }
 
                     $employee = Employee::create($employeeData);
+
+                    // Baseline designation history record so promotion history starts on day one
+                    $this->designationHistory->recordBaseline($employee);
+
                     $data['employee_id'] = $employee->id;
                 }
 
