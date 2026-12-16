@@ -5,15 +5,23 @@ namespace App\Http\Controllers\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CreateEmployeeRequest;
 use App\Http\Requests\UpdateEmployeeRequest;
+use App\Models\Designation;
 use App\Models\Employee;
+use App\Models\EmployeeDesignationHistory;
+use App\Services\DesignationHistoryService;
 use App\Traits\ActivityLogTrait;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Support\Facades\DB;
 
 class EmployeeController extends Controller implements HasMiddleware
 {
     use ActivityLogTrait;
+
+    public function __construct(private readonly DesignationHistoryService $designationHistory)
+    {
+    }
 
     /**
      * Define the middleware for this controller.
@@ -21,7 +29,7 @@ class EmployeeController extends Controller implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('permission:Employee Index', ['index', 'show']),
+            new Middleware('permission:Employee Index', ['index', 'show', 'getDesignationHistory']),
             new Middleware('permission:Employee Create', ['store']),
             new Middleware('permission:Employee Update', ['update']),
             new Middleware('permission:Employee Delete', ['destroy']),
@@ -81,7 +89,16 @@ class EmployeeController extends Controller implements HasMiddleware
     {
         try {
             $data = $request->validated();
+
+            if (! empty($data['designation_id']) && ! array_key_exists('department_id', $data)) {
+                $designation = Designation::find($data['designation_id']);
+                $data['department_id'] = $designation?->department_id;
+            }
+
             $employee = Employee::create($data);
+
+            // Baseline designation history record so promotion history starts on day one
+            $this->designationHistory->recordBaseline($employee);
 
             $this->logActivity('CREATE', 'Employee', "Created employee: {$employee->full_name}", $data);
 
@@ -153,7 +170,43 @@ class EmployeeController extends Controller implements HasMiddleware
             }
 
             $data = $request->validated();
+
+            $changeType = $data['designation_change_type'] ?? null;
+            $changeReason = $data['designation_change_reason'] ?? null;
+            $effectiveFrom = $data['designation_effective_from'] ?? now()->format('Y-m-d');
+            unset($data['designation_change_type'], $data['designation_change_reason'], $data['designation_effective_from']);
+
+            $oldDesignationId = $employee->designation_id;
+            $newDesignationId = array_key_exists('designation_id', $data) ? $data['designation_id'] : $oldDesignationId;
+            $designationChanged = $newDesignationId !== null
+                && (int) $newDesignationId !== (int) $oldDesignationId;
+
+            $newDesignation = null;
+            if ($designationChanged) {
+                $newDesignation = Designation::find($newDesignationId);
+
+                if ($newDesignation && ! array_key_exists('department_id', $data)) {
+                    $data['department_id'] = $newDesignation->department_id;
+                }
+            }
+
+            DB::beginTransaction();
+
             $employee->update($data);
+
+            if ($designationChanged) {
+                $this->designationHistory->handleDesignationChange(
+                    $employee,
+                    $oldDesignationId,
+                    $newDesignationId,
+                    $changeType,
+                    $changeReason,
+                    $effectiveFrom,
+                    array_key_exists('department_id', $data) ? $data['department_id'] : null
+                );
+            }
+
+            DB::commit();
 
             $this->logActivity('UPDATE', 'Employee', "Updated employee: {$employee->full_name}", $data);
 
@@ -163,9 +216,79 @@ class EmployeeController extends Controller implements HasMiddleware
                 'data' => $employee->load(['designation', 'department', 'branch']),
             ], 200);
         } catch (\Throwable $th) {
+            DB::rollBack();
+
             return response()->json([
                 'status' => 'error',
                 'message' => 'Failed to update employee',
+                'error' => config('app.debug') ? $th->getMessage() : 'Internal server error',
+            ], 500);
+        }
+    }
+
+    /**
+     * Get complete designation history timeline (promotions, transfers, etc.) for an employee.
+     */
+    public function getDesignationHistory(Request $request, string $id)
+    {
+        try {
+            $employee = Employee::find($id);
+
+            if (! $employee) {
+                $this->logActivity('GET_DESIGNATION_HISTORY_FAILED', 'Employee', "Employee not found with ID: {$id}", ['id' => $id], 'warning');
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Employee not found',
+                ], 404);
+            }
+
+            $histories = EmployeeDesignationHistory::where('employee_id', $employee->id)
+                ->with([
+                    'designation:id,name,code,level,order_weight,department_id',
+                    'department:id,name,code',
+                    'changedBy:id,name,email',
+                ])
+                ->orderBy('effective_from', 'asc')
+                ->orderBy('id', 'asc')
+                ->get();
+
+            $designations = Designation::whereIn('id', $histories->pluck('designation_id')->unique())
+                ->get(['id', 'name', 'code', 'level', 'order_weight'])
+                ->keyBy('id');
+
+            $previousDesignationId = null;
+            foreach ($histories as $history) {
+                $history->setAttribute(
+                    'previous_designation',
+                    $previousDesignationId
+                        ? $designations->get($previousDesignationId)?->only(['id', 'name', 'code', 'level', 'order_weight'])
+                        : null
+                );
+                $previousDesignationId = $history->designation_id;
+            }
+
+            $histories = $histories->reverse()->values();
+
+            $this->logActivity(
+                'GET_DESIGNATION_HISTORY',
+                'Employee',
+                "Retrieved designation history for employee ID: {$id}",
+                ['employee_id' => $id]
+            );
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Employee designation history retrieved successfully',
+                'data' => [
+                    'employee' => $employee->only(['id', 'employee_code', 'full_name', 'email', 'designation_id', 'department_id']),
+                    'histories' => $histories,
+                ],
+            ], 200);
+        } catch (\Throwable $th) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Failed to retrieve designation history',
                 'error' => config('app.debug') ? $th->getMessage() : 'Internal server error',
             ], 500);
         }

@@ -28,6 +28,7 @@ class CreateDesignationRequest extends FormRequest
             'code' => 'required|string|unique:designations,code|max:10',
             'department_id' => 'required|exists:departments,id',
             'level' => 'required|in:entry,mid,senior,lead,executive,Manager,Director',
+            'required_count' => 'sometimes|integer|min:0',
             'description' => 'nullable|string',
             'is_active' => 'sometimes|boolean',
         ];

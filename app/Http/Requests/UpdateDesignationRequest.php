@@ -29,6 +29,7 @@ class UpdateDesignationRequest extends FormRequest
             'code' => 'sometimes|string|max:10|unique:designations,code,' . $id,
             'department_id' => 'sometimes|exists:departments,id',
             'level' => 'sometimes|in:entry,mid,senior,lead,executive,Manager,Director',
+            'required_count' => 'sometimes|integer|min:0',
             'description' => 'nullable|string',
             'is_active' => 'sometimes|boolean',
         ];

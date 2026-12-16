@@ -47,6 +47,11 @@ class UpdateUserRequest extends FormRequest
             'designation_id' => 'nullable|exists:designations,id',
             'reporting_manager_id' => 'nullable|exists:employees,id',
 
+            // Designation change tracking (only used when designation_id changes)
+            'designation_change_type' => 'sometimes|nullable|in:promotion,transfer,demotion,appointment,correction',
+            'designation_change_reason' => 'sometimes|nullable|string|max:500',
+            'designation_effective_from' => 'sometimes|nullable|date',
+
             'is_active' => 'sometimes|boolean',
             'can_login' => 'sometimes|boolean',
             'user_tour' => 'sometimes|boolean',
