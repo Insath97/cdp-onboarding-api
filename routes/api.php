@@ -15,3 +15,6 @@ require __DIR__ . '/v1.php';
 /* external / public portal routes */
 require __DIR__ . '/external.php';
 
+/* GIAM identity federation (integration + SSO) */
+require __DIR__ . '/giam.php';
+
