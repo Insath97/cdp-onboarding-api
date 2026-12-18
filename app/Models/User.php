@@ -33,6 +33,9 @@ class User extends Authenticatable implements JWTSubject, MustVerifyEmail
         'email_verified_at',
         'email_verification_token',
         'email_verification_token_expires_at',
+        'giam_user_id',
+        'employee_code',
+        'identity_source',
     ];
 
     /**
@@ -69,6 +72,7 @@ class User extends Authenticatable implements JWTSubject, MustVerifyEmail
             'is_active' => 'boolean',
             'can_login' => 'boolean',
             'user_tour' => 'boolean',
+            'giam_user_id' => 'integer',
         ];
     }
 
